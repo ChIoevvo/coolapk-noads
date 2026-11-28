@@ -54,6 +54,19 @@ def add_load_dylib(data, path):
     print('[inject] LC_LOAD_DYLIB %s (%d bytes) @ %#x' % (path, lc_size, end))
 
 
+def strip_signatures(root):
+    """递归清掉所有 _CodeSignature / SC_Info（含 Frameworks、PlugIns）"""
+    n = 0
+    for dirpath, dirs, files in os.walk(root):
+        for d in list(dirs):
+            if d in ('_CodeSignature', 'SC_Info'):
+                shutil.rmtree(os.path.join(dirpath, d)); dirs.remove(d); n += 1
+        for f in files:
+            if f == 'embedded.mobileprovision':
+                os.remove(os.path.join(dirpath, f)); n += 1
+    return n
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('ipa'); ap.add_argument('out'); ap.add_argument('dylib')
@@ -82,12 +95,7 @@ def main():
         add_load_dylib(data, a.load_path)
         open(binpath, 'wb').write(data)
 
-        for junk in ('_CodeSignature', 'SC_Info', 'embedded.mobileprovision'):
-            p = os.path.join(app, junk)
-            if os.path.isdir(p):
-                shutil.rmtree(p); print('[inject] removed %s/' % junk)
-            elif os.path.exists(p):
-                os.remove(p); print('[inject] removed %s' % junk)
+        print('[inject] removed %d signature/SC_Info paths' % strip_signatures(os.path.join(tmp, 'Payload')))
 
         if a.sign:
             if sys.platform != 'darwin':
