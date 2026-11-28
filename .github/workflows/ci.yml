@@ -1,0 +1,28 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: compile dylib
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun -sdk iphoneos clang -arch arm64 -dynamiclib -O2 -fobjc-arc -fblocks -isysroot "$SDK" -miphoneos-version-min=15.0 -framework Foundation -framework AdSupport -install_name @executable_path/Frameworks/NoAds.dylib -o NoAds.dylib dylib/NoAds.m
+          lipo -info NoAds.dylib
+      - name: package deb
+        run: |
+          mkdir -p out
+          python3 tools/make_deb.py NoAds.dylib out
+          python3 tools/make_deb.py NoAds.dylib out --rootless
+          ls -la out
+      - name: inject ipa
+        run: |
+          U="${{ github.event.inputs.ipa_url }}"
+          if [ -n "$U" ]; then curl -L --fail -o in.ipa "$U"; python3 tools/inject_dylib.py in.ipa out/Coolapk_noads.ipa NoAds.dylib --sign -; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coolapk-noads
+          path: |
+            NoAds.dylib
+            out/*
