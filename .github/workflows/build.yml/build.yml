@@ -1,0 +1,56 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: '原始 ipa 直链，可选；填了才打注入版 ipa'
+        required: false
+
+jobs:
+  dylib-deb:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile dylib
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun -sdk iphoneos clang -arch arm64 -dynamiclib -O2 -fobjc-arc -fblocks \
+            -isysroot "$SDK" -miphoneos-version-min=15.0 \
+            -framework Foundation -framework AdSupport \
+            -install_name @executable_path/Frameworks/NoAds.dylib \
+            -o NoAds.dylib dylib/NoAds.m
+          lipo -info NoAds.dylib
+      - name: Package deb
+        run: |
+          mkdir -p out
+          python3 tools/make_deb.py NoAds.dylib out
+          python3 tools/make_deb.py NoAds.dylib out --rootless
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NoAds-dylib-and-deb
+          path: |
+            NoAds.dylib
+            out/*.deb
+
+  ipa:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ipa_url != '' }}
+    runs-on: macos-14
+    needs: dylib-deb
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: NoAds-dylib-and-deb
+      - name: Fetch ipa
+        run: curl -L --fail -o in.ipa "${{ github.event.inputs.ipa_url }}"
+      - name: Inject and sign
+        run: |
+          mkdir -p out
+          python3 tools/inject_dylib.py in.ipa out/Coolapk_16.7.4_noads.ipa NoAds.dylib --sign -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Coolapk-noads-ipa
+          path: out/*.ipa
